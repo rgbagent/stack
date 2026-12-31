@@ -1,0 +1,36 @@
+services:
+  opencode:
+    container_name: opencode
+    image: ghcr.io/anomalyco/opencode:${OPENCODE_VERSION:?Set OPENCODE_VERSION}
+    restart: unless-stopped
+
+    command:
+      - serve
+      - --hostname
+      - 0.0.0.0
+      - --port
+      - "4096"
+
+    ports:
+      - "4096:4096"
+
+    environment:
+      OPENCODE_PASSWORD: ${OPENCODE_PASSWORD:?Set OPENCODE_PASSWORD}
+      BUN_OPTIONS: --smol
+
+    working_dir: /workspace
+    volumes:
+      - /opt/containers/stack/data/opencode/config:/root/.config/opencode
+      - /opt/containers/stack/data/opencode/share:/root/.local/share/opencode
+      - /opt/containers/stack/data/opencode/state:/root/.local/state/opencode
+      - /opt/containers/stack/data/opencode/projects:/workspace
+
+    mem_limit: 512m
+    cpu_shares: 75
+
+    networks:
+      - opencode
+
+networks:
+  opencode:
+    driver: {}
