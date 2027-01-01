@@ -2,20 +2,33 @@
 
 RGB agent stack.
 
-Intended for local home server deployment.
+Designed for self-hosting on a home server.
 
-Services are exposed on all host network interfaces, not just localhost. 
+**Powered by:**
+- [OpenCode](https://github.com/anomalyco/opencode)
+- [OmniRoute](https://github.com/cheaper-inference/OmniRoute)
+
+## Contents
+
+- [Requirements](#requirements)
+- [Install](#install)
+- [Setup](#setup)
+- [Run](#run)
+- [Stop](#stop)
+- [Update](#update)
+- [Monitor](#monitor)
+- [Troubleshooting](#troubleshooting)
 
 ## Requirements
 
-- Podman 4.3.1
-- podman-compose 1.0.3
+- `podman`		(tested on: `4.3.1`)
+- `podman-compose`	(tested on: `1.0.3`)
 
-## Deployment
+Intended to be run in the rootless mode.
 
-The stack runs on a host with rootless `podman` and `podman-compose` installed.
+## Install
 
-1. Create directory for the repository.
+1. Prepare and create directory for the repository.
 
 ```sh
 sudo mkdir -p /opt/containers/stack
@@ -28,87 +41,147 @@ sudo chown "$USER":"$USER" /opt/containers/stack
 git clone https://github.com/rgbagent/stack.git /opt/containers/stack
 ```
 
-3. Create the environment file
+## Setup
 
-Create a local `.env` file in the repository root:
+1. Create data directories for **OpenCode**.
 
 ```sh
-nano /opt/containers/stack/.env
+mkdir -p /opt/containers/stack/data/opencode/{config,share,state,projects}
 ```
 
-with the content:
+2. Create data directory for **OmniRoute**.
 
+```sh
+mkdir -p /opt/containers/stack/data/omniroute
 ```
+
+Since **OmniRoute** runs as the **non-root** bun user (**UID** `1000`). 
+
+Set the data directory ownership before the first launch:
+
+```sh
+podman unshare chown -R 1000:1000 /opt/containers/stack/data/omniroute
+```
+
+3. Set **OpenCode** environment variables in the `.env` file before running compose.
+
+```/opt/containers/stack/.env
 OPENCODE_VERSION=2.7.0
-OPENCODE_PASSWORD=your-strong-password
+OPENCODE_PASSWORD=super-secret
 ```
 
-set permissions
+## Run
+
+The services exposed at:
+- **OpenCode** server: `http://0.0.0.0:4096`
+- **OmniRoute** web interface (`OMNIROUTE_HEADLESS=0`): `http://0.0.0.0:20128`
+
+By default **OmniRoute** runs in the headless mode.
+
+To override it and access the web interface, use `OMNIROUTE_HEADLESS=0`.
+
+### First launch
+
+On the first launch, provide the intial **OmniRoute** password and disable the headless mode (to configure it in the web interface):
 
 ```sh
-chmod 600 /opt/containers/stack/.env
+INITIAL_PASSWORD='your-password' OMNIROUTE_HEADLESS=0 podman-compose -f /opt/containers/stack/compose.yml -p stack up -d
 ```
 
-**NOTE** Replace "your-strong-password" with a strong password.
+### Regular run
 
-4. Create datta folder.
-
-Create `data` folder (and subfolders) for the **OpenCode** agent.
-
-```sh
-mkdir -p data/opencode/{config,share,state,projects}
-```
-
-It will be mounted inside the container.
-
-5. Start the stack
-
-Run from any directory:
+After [the first launch](#first-launch) start compose as usual:
 
 ```sh
 podman-compose -f /opt/containers/stack/compose.yml -p stack up -d
 ```
 
-6. Stop the stack
+## Stop
 
-To stop the stack compose, run:
+To stop the stack (remove containers and network):
 
 ```sh
 podman-compose -f /opt/containers/stack/compose.yml -p stack down
 ```
 
-This removes the containers and project network but preserves persistent application data.
+## Update
 
-7. Monitor OpenCode
+```sh
+podman-compose -f /opt/containers/stack/compose.yml -p stack pull
+```
 
-Follow live logs:
+Make sure to update `OPENCODE_VERSION` in `.env` file.
+Or provide `OPENCODE_VERSION` along with the command.
+
+Update can be performed while the compose is running.
+Requires relaunch to apply new image versions.
+
+## Monitor
+
+Live logs:
 
 ```sh
 podman logs -f opencode
+podman logs -f omniroute
 ```
 
 Check resource usage:
 
 ```sh
-podman stats opencode
+podman stats opencode omniroute
 ```
 
 Check container status:
 
 ```sh
 podman ps -a --filter name=opencode
+podman ps -a --filter name=omniroute
 ```
 
-8. Update the images.
+## Troubleshooting
 
-To upate and to pull new image versions, run:
+### Firewall
+
+If you cannot access the web interfaces or the server, check whether your firewall allows the exposed ports.
+
+For example, with `ufw` firewall:
 
 ```sh
-podman-compose -f /opt/containers/stack/compose.yml -p stack pull
+sudo ufw allow 4096/tcp
+sudo ufw allow 20128/tcp
+sudo ufw allow 20132/tcp
 ```
 
-And restart the stack:
+- `4096` — **OpenCode** Web interface.
+- `20128` — **OmniRoute** Dashboard.
+- `20132` — **OmniRoute** WebSocket connection.
 
-```sh
-podman-compose -f /opt/containers/stack/compose.yml -p stack restart
+### Bind
+
+1. Generate **OmniRoute** API key in the web interface at: `http://localhost:20128/dashboard/api-manager`
+
+2. Add it to `/opt/containers/stack/.env` file as `OMNIROUTE_API_KEY`
+
+3. Add **OmniRoute** as a provider to **OpenCode** config file:
+
+```/opt/containers/stack/data/opencode/config.json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "omniroute/auto",
+  "providers": {
+    "omniroute": {
+      "name": "OmniRoute",
+      "package": "@opencode/ai/providers/openai-compati>
+      "settings": {
+        "baseURL": "http://omniroute:20129/v1",
+        "apiKey": "{env:OMNIROUTE_API_KEY}"
+      },
+      "discovery": {
+        "format": "openai"
+      }
+    }
+  }
+}
 ```
+
+It should auto discover all available **OmniRoute** models within **10 minutes** (auto refresh interval).

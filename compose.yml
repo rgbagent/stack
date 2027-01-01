@@ -3,6 +3,8 @@ services:
     container_name: opencode
     image: ghcr.io/anomalyco/opencode:${OPENCODE_VERSION:?Set OPENCODE_VERSION}
     restart: unless-stopped
+    env_file:
+      - .env
 
     command:
       - serve
@@ -26,11 +28,40 @@ services:
       - /opt/containers/stack/data/opencode/projects:/workspace
 
     mem_limit: 512m
+    cpu_shares: 25
+
+    networks:
+      - core
+
+  omniroute:
+    container_name: omniroute
+    image: ghcr.io/cheaper-inference/omniroute:latest-bun
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+    ports:
+      - "20128:20128"
+      - "20132:20132"
+
+    environment:
+      INITIAL_PASSWORD:
+      OMNIROUTE_HEADLESS: ${OMNIROUTE_HEADLESS:-1}
+      DASHBOARD_PORT: 20128
+      API_PORT: 20129
+      API_HOST: 0.0.0.0
+      LIVE_WS_PORT: 20132
+      LIVE_WS_HOST: 0.0.0.0
+      BUN_OPTIONS: --smol
+
+    volumes:
+      - /opt/containers/stack/data/omniroute:/app/data
+
+    mem_limit: 1g
     cpu_shares: 75
 
     networks:
-      - opencode
+      - core
 
 networks:
-  opencode:
+  core:
     driver: {}
